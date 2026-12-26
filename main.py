@@ -10,8 +10,7 @@ app = FastAPI(
 )
 
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
-MODEL = "openai/gpt-oss-20b"
-
+MODEL = "qwen/qwen3.8-27b"
 class ChatRequest(BaseModel):
     messages: list
     model: str = MODEL
@@ -51,8 +50,37 @@ async def chat(request: ChatRequest):
         }
     ]
 
-    messages.extend(request.messages)
+    for item in request.messages:
+    if item.get("images"):
+        content = [
+            {
+                "type": "text",
+                "text": item.get("content", "")
+            }
+        ]
+    for item in request.messages:
+        if item.get("images"):
+            content = [
+                {
+                    "type": "text",
+                    "text": item.get("content", "")
+                }
+            ]
 
+            for image in item["images"][:3]:
+                content.append({
+                    "type": "image_url",
+                    "image_url": {
+                        "url": f"data:image/jpeg;base64,{image}"
+                    }
+                })
+
+            messages.append({
+                "role": item.get("role", "user"),
+                "content": content
+            })
+        else:
+            messages.append(item)
     try:
         async with httpx.AsyncClient(timeout=120) as client:
             response = await client.post(

@@ -90,3 +90,4 @@ async def chat(request: ChatRequest):
             status_code=503,
             detail="AI connection failed"
         )
+

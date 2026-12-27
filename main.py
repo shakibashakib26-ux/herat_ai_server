@@ -131,7 +131,7 @@ async def chat(request: ChatRequest):
                 "role": role,
                 "content": content
             })
-
+print(f"HERAT AI IMAGE CHECK: received {image_count} images")
     if len(messages) == 1:
         raise HTTPException(
             status_code=400,

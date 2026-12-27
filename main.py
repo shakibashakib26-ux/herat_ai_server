@@ -5,27 +5,37 @@ import os
 
 app = FastAPI(
     title="HERAT AI Server",
-    description="Official HERAT AI Backend",
-    version="2.0.0"
+    description="HERAT AI Backend",
+    version="3.0.0"
 )
 
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+
 MODEL = "qwen/qwen3.8-27b"
+
+
 class ChatRequest(BaseModel):
     messages: list
     model: str = MODEL
+
 
 @app.get("/")
 async def home():
     return {
         "name": "HERAT AI",
         "creator": "Horyahekmat",
+        "version": "3.0.0",
         "status": "running"
     }
 
+
 @app.get("/health")
 async def health():
-    return {"status": "healthy"}
+    return {
+        "status": "healthy",
+        "server": "HERAT AI"
+    }
+
 
 @app.post("/chat")
 async def chat(request: ChatRequest):
@@ -35,54 +45,103 @@ async def chat(request: ChatRequest):
     if not api_key:
         raise HTTPException(
             status_code=500,
-            detail="AI key is not configured"
+            detail="GROQ_API_KEY is not configured"
         )
 
     messages = [
         {
             "role": "system",
             "content": (
-                "You are HERAT AI, a helpful multilingual AI assistant "
+                "You are HERAT AI, a powerful multilingual AI assistant "
                 "created by Horyahekmat. "
-                "Respond in the user's language. "
-                "Be friendly, accurate and respectful."
+                "You support all languages. "
+                "Always respond in the user's language. "
+                "Understand Dari, Persian, Pashto and English. "
+                "Be helpful, friendly, accurate and respectful. "
+                "Give clear and useful answers."
             )
         }
     ]
 
+    image_count = 0
+
     for item in request.messages:
-    if item.get("images"):
-        content = [
-            {
-                "type": "text",
-                "text": item.get("content", "")
-            }
-        ]
-    for item in request.messages:
-        if item.get("images"):
-            content = [
+
+        if not isinstance(item, dict):
+            continue
+
+        role = item.get("role", "user")
+
+        if role not in ["user", "assistant"]:
+            continue
+
+        content = item.get("content", "")
+
+        if not isinstance(content, str):
+            content = str(content)
+
+        images = item.get("images", [])
+
+        if not isinstance(images, list):
+            images = []
+
+        if images:
+
+            content_parts = [
                 {
                     "type": "text",
-                    "text": item.get("content", "")
+                    "text": content
                 }
             ]
 
-            for image in item["images"][:3]:
-                content.append({
+            for img in images:
+
+                if image_count >= 3:
+                    break
+
+                if not isinstance(img, str) or not img.strip():
+                    continue
+
+                img = img.strip()
+
+                if img.startswith(("http://", "https://", "data:image/")):
+                    image_url = img
+                else:
+                    image_url = (
+                        f"data:image/jpeg;base64,{img}"
+                    )
+
+                content_parts.append({
                     "type": "image_url",
                     "image_url": {
-                        "url": f"data:image/jpeg;base64,{image}"
+                        "url": image_url
                     }
                 })
 
+                image_count += 1
+
             messages.append({
-                "role": item.get("role", "user"),
+                "role": role,
+                "content": content_parts
+            })
+
+        else:
+
+            messages.append({
+                "role": role,
                 "content": content
             })
-        else:
-            messages.append(item)
+
+    if len(messages) == 1:
+        raise HTTPException(
+            status_code=400,
+            detail="No valid messages provided"
+        )
+
     try:
+
         async with httpx.AsyncClient(timeout=120) as client:
+
             response = await client.post(
                 GROQ_URL,
                 headers={
@@ -93,18 +152,32 @@ async def chat(request: ChatRequest):
                     "model": MODEL,
                     "messages": messages,
                     "temperature": 0.7,
-                    "max_tokens": 2048
+                    "max_completion_tokens": 2048
                 }
             )
 
         if response.status_code != 200:
+
+            if response.status_code == 429:
+                raise HTTPException(
+                    status_code=429,
+                    detail="AI request limit reached. Try again later."
+                )
+
             raise HTTPException(
                 status_code=502,
-                detail="AI provider returned an error"
+                detail="AI provider error"
             )
 
         result = response.json()
+
         answer = result["choices"][0]["message"]["content"]
+
+        if not answer:
+            raise HTTPException(
+                status_code=502,
+                detail="AI returned an empty response"
+            )
 
         return {
             "message": {
@@ -113,9 +186,23 @@ async def chat(request: ChatRequest):
             }
         }
 
+    except httpx.TimeoutException:
+
+        raise HTTPException(
+            status_code=504,
+            detail="AI response timed out"
+        )
+
     except httpx.RequestError:
+
         raise HTTPException(
             status_code=503,
             detail="AI connection failed"
         )
 
+    except (KeyError, IndexError, ValueError):
+
+        raise HTTPException(
+            status_code=502,
+            detail="Invalid AI response"
+        )

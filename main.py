@@ -125,7 +125,7 @@ async def chat(request: ChatRequest):
                 "content": content_parts
             })
 
-             else:
+        else:
 
             messages.append({
                 "role": role,

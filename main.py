@@ -208,3 +208,66 @@ async def chat(request: ChatRequest):
             status_code=502,
             detail="Invalid AI response"
         )
+class ImageRequest(BaseModel):
+    prompt: str
+
+
+@app.post("/generate-image")
+async def generate_image(request: ImageRequest):
+
+    api_key = os.getenv("OPENAI_API_KEY")
+
+    if not api_key:
+        raise HTTPException(
+            status_code=500,
+            detail="OPENAI_API_KEY is not configured"
+        )
+
+    if not request.prompt.strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Image prompt is required"
+        )
+
+    try:
+        async with httpx.AsyncClient(timeout=180) as client:
+
+            response = await client.post(
+                "https://api.openai.com/v1/images/generations",
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json"
+                },
+                json={
+                    "model": "gpt-image-2.5-flare",
+                    "prompt": request.prompt,
+                    "size": "1024x1024",
+                    "quality": "low"
+                }
+            )
+
+        if response.status_code != 200:
+            raise HTTPException(
+                status_code=502,
+                detail="Image generation failed"
+            )
+
+        result = response.json()
+        image_data = result["data"][0]["b64_json"]
+
+        return {
+            "status": "success",
+            "image": f"data:image/png;base64,{image_data}"
+        }
+
+    except httpx.TimeoutException:
+        raise HTTPException(
+            status_code=504,
+            detail="Image generation timed out"
+        )
+
+    except (KeyError, IndexError, ValueError):
+        raise HTTPException(
+            status_code=502,
+            detail="Invalid image response"
+        )
